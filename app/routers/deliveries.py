@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.security import ANY_ROLE, MANAGERS
 from app.db import get_db
 from app.models import DeclarationStatus, Delivery, DeliveryStatus, HarvestDeclaration, Supplier
+from app.schemas_ops import DeliveryListRow, DeliveryRow
 from app.schemas import DeclarationIn, DeclarationOut, DeclarationPatch, DeliveryPatch, PredictionOut
 from app.services import kpis
 from app.services.scheduling import refresh_prediction, supplier_name
@@ -70,7 +71,7 @@ def delete_declaration(did: int, db: Session = Depends(get_db)):
 
 
 # ---------------- deliveries
-@router.get("/deliveries", dependencies=[Depends(ANY_ROLE)],
+@router.get("/deliveries", response_model=list[DeliveryListRow], dependencies=[Depends(ANY_ROLE)],
             summary="Deliveries table. include_pending=true also lists pending declarations as status PENDING")
 def list_deliveries(date_: date | None = Query(None, alias="date"), status: str | None = None, search: str | None = None,
                     from_: date | None = Query(None, alias="from"), to: date | None = None, include_pending: bool = False, db: Session = Depends(get_db)):
@@ -95,7 +96,7 @@ def list_deliveries(date_: date | None = Query(None, alias="date"), status: str 
     return rows
 
 
-@router.patch("/deliveries/{did}", dependencies=[Depends(MANAGERS)])
+@router.patch("/deliveries/{did}", response_model=DeliveryRow, dependencies=[Depends(MANAGERS)])
 def update_delivery(did: int, body: DeliveryPatch, db: Session = Depends(get_db)):
     d = db.get(Delivery, did) or _404("Delivery")
     if d.status in (DeliveryStatus.AT_GATE, DeliveryStatus.ACCEPTED, DeliveryStatus.REFUSED):

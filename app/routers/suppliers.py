@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.security import ANY_ROLE, MANAGERS
 from app.db import get_db
 from app.models import Supplier
+from app.schemas_ops import BasinOut
 from app.schemas import SupplierIn, SupplierOut, SupplierPatch
 from app.services import geo
 
@@ -20,7 +21,7 @@ def to_out(s: Supplier) -> SupplierOut:
     )
 
 
-@router.get("/basins", dependencies=[Depends(ANY_ROLE)])
+@router.get("/basins", response_model=list[BasinOut], dependencies=[Depends(ANY_ROLE)])
 def list_basins():
     """Farm communes with truck drive time to the factory (OSRM x1.4)."""
     return geo.basins()

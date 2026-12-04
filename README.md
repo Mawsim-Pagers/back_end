@@ -13,6 +13,17 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - To re-seed: `uv run python -m app.seed`, or call `POST /api/v1/demo/reset` (it takes a few seconds).
 - Tests: `uv run pytest`.
 
+### Reaching the API from the Flutter PC
+- **Same laptop:** use `http://127.0.0.1:8000/api/v1`.
+- **Another PC on the same Wi-Fi:**
+  1. Run `.\run.ps1`. It prints the URL the Flutter app should use, e.g. `http://192.168.1.20:8000/api/v1`.
+  2. If the connection is refused, allow the port once in an admin PowerShell:
+     `New-NetFirewallRule -DisplayName 'HarvestFlow API' -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private`
+- **Hosted:** use `docker build -t harvestflow-api .` then `docker run -p 8000:8000 harvestflow-api`. This works on any container host (Render, Fly.io, a VM).
+
+### Dart models
+Every response is typed in OpenAPI, so you can generate the Flutter client from `http://<host>:8000/openapi.json` (e.g. `openapi-generator-cli generate -g dart-dio`). Alternatively, copy the shapes from `/docs`.
+
 **Demo accounts** (password `harvest123`):
 
 | User | Role | Screens |

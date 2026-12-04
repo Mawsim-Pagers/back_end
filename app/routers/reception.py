@@ -7,6 +7,7 @@ from app.config import DEMO_NOW, DEMO_TODAY
 from app.core.security import RECEPTION
 from app.db import get_db
 from app.models import Delivery, DeliveryStatus, Supplier, User
+from app.schemas_ops import DeliveryRow, ReceptionDetail
 from app.schemas import ArrivalIn, DecisionIn, QualityIn, UnscheduledIn
 from app.services import gate, kpis
 
@@ -24,17 +25,17 @@ def _detail(d: Delivery) -> dict:
     }
 
 
-@router.get("/deliveries", dependencies=[Depends(RECEPTION)])
+@router.get("/deliveries", response_model=list[DeliveryRow], dependencies=[Depends(RECEPTION)])
 def today(date_: date | None = Query(None, alias="date"), db: Session = Depends(get_db)):
     return [kpis.delivery_row(r) for r in kpis.deliveries_on(db, date_ or DEMO_TODAY)]
 
 
-@router.get("/deliveries/{did}", dependencies=[Depends(RECEPTION)])
+@router.get("/deliveries/{did}", response_model=ReceptionDetail, dependencies=[Depends(RECEPTION)])
 def detail(did: int, db: Session = Depends(get_db)):
     return _detail(_get(db, did))
 
 
-@router.post("/unscheduled", status_code=201, summary="Add unscheduled arrival (truck shows up without a slot)")
+@router.post("/unscheduled", response_model=ReceptionDetail, status_code=201, summary="Add unscheduled arrival (truck shows up without a slot)")
 def unscheduled(body: UnscheduledIn, db: Session = Depends(get_db), user: User = Depends(RECEPTION)):
     if db.get(Supplier, body.supplier_id) is None:
         raise HTTPException(404, "Supplier not found")
@@ -45,21 +46,21 @@ def unscheduled(body: UnscheduledIn, db: Session = Depends(get_db), user: User =
     return _detail(d)
 
 
-@router.post("/deliveries/{did}/arrival", summary="Step 1: weighbridge tons + arrival time")
+@router.post("/deliveries/{did}/arrival", response_model=ReceptionDetail, summary="Step 1: weighbridge tons + arrival time")
 def arrival(did: int, body: ArrivalIn, db: Session = Depends(get_db), user: User = Depends(RECEPTION)):
     d = _get(db, did)
     gate.record_arrival(db, d, body.actual_t, body.arrival_at, user.id)
     return _detail(d)
 
 
-@router.post("/deliveries/{did}/quality", summary="Step 2: quality verification", dependencies=[Depends(RECEPTION)])
+@router.post("/deliveries/{did}/quality", response_model=ReceptionDetail, summary="Step 2: quality verification", dependencies=[Depends(RECEPTION)])
 def quality(did: int, body: QualityIn, db: Session = Depends(get_db)):
     d = _get(db, did)
     gate.record_quality(db, d, body.good_condition, body.notes)
     return _detail(d)
 
 
-@router.post("/deliveries/{did}/decision", summary="Step 3: accept or refuse", dependencies=[Depends(RECEPTION)])
+@router.post("/deliveries/{did}/decision", response_model=ReceptionDetail, summary="Step 3: accept or refuse", dependencies=[Depends(RECEPTION)])
 def decision(did: int, body: DecisionIn, db: Session = Depends(get_db)):
     d = _get(db, did)
     gate.record_decision(db, d, body.decision, body.reason, DEMO_NOW)

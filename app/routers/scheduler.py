@@ -10,12 +10,13 @@ from app.models import RunStatus, ScheduleRun, User
 from app.optimizer.cp_sat import solve
 from app.optimizer.types import Allocation
 from app.schemas import MoveIn, RunIn
+from app.schemas_plan import ConfirmRunOut, ScheduleRunOut, SchedulerContextOut
 from app.services import capacity, scheduling
 
 router = APIRouter(prefix="/scheduler", tags=["scheduler"])
 
 
-@router.get("/context", dependencies=[Depends(MANAGERS)])
+@router.get("/context", response_model=SchedulerContextOut, dependencies=[Depends(MANAGERS)])
 def context(start: date = PLAN_START, end: date = PLAN_END, db: Session = Depends(get_db)):
     decls = scheduling.pending_declarations(db, start, end)
     inputs = scheduling.to_inputs(db, decls, start)
@@ -60,7 +61,7 @@ def _evaluate_store(db: Session, run: ScheduleRun, plan, inputs, caps):
     run.conflicts, run.fcfs_metrics, run.opt_metrics, run.solver_status = ev["conflicts"], ev["fcfs"], ev["optimized"], plan.solver_status
 
 
-@router.post("/runs", summary="Run the optimizer (and the FCFS baseline) on pending declarations")
+@router.post("/runs", response_model=ScheduleRunOut, summary="Run the optimizer (and the FCFS baseline) on pending declarations")
 def create_run(body: RunIn, db: Session = Depends(get_db), user: User = Depends(MANAGERS)):
     if body.end < body.start or (body.end - body.start).days > 31:
         raise HTTPException(422, "Planning period must be 1 to 31 days")
@@ -77,12 +78,12 @@ def create_run(body: RunIn, db: Session = Depends(get_db), user: User = Depends(
     return _run_out(run)
 
 
-@router.get("/runs/{rid}", dependencies=[Depends(MANAGERS)])
+@router.get("/runs/{rid}", response_model=ScheduleRunOut, dependencies=[Depends(MANAGERS)])
 def get_run(rid: int, db: Session = Depends(get_db)):
     return _run_out(db.get(ScheduleRun, rid) or _404())
 
 
-@router.patch("/runs/{rid}", dependencies=[Depends(MANAGERS)], summary="Modify: move trucks of one declaration to another day")
+@router.patch("/runs/{rid}", response_model=ScheduleRunOut, dependencies=[Depends(MANAGERS)], summary="Modify: move trucks of one declaration to another day")
 def modify_run(rid: int, body: MoveIn, db: Session = Depends(get_db)):
     run = db.get(ScheduleRun, rid) or _404()
     if run.status != RunStatus.DRAFT:
@@ -116,7 +117,7 @@ def modify_run(rid: int, body: MoveIn, db: Session = Depends(get_db)):
     return _run_out(run)
 
 
-@router.post("/runs/{rid}/confirm", dependencies=[Depends(MANAGERS)], summary="Confirm: create the scheduled deliveries")
+@router.post("/runs/{rid}/confirm", response_model=ConfirmRunOut, dependencies=[Depends(MANAGERS)], summary="Confirm: create the scheduled deliveries")
 def confirm_run(rid: int, db: Session = Depends(get_db)):
     run = db.get(ScheduleRun, rid) or _404()
     if run.status != RunStatus.DRAFT:

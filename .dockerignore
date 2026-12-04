@@ -1,0 +1,8 @@
+.venv
+.git
+__pycache__
+*.db
+*.db-shm
+*.db-wal
+.pytest_cache
+app/ml/artifacts

@@ -10,12 +10,13 @@ from app.core.security import ANY_ROLE, MANAGERS
 from app.db import get_db
 from app.ml.predict import metrics as model_metrics
 from app.models import DeclarationStatus, Delivery, DeliveryStatus, HarvestDeclaration, ScheduleRun, Supplier
+from app.schemas_plan import DemoResetOut, ForecastOut, ModelMetricsOut, PerformanceOut, ScheduleComparisonOut
 from app.services import capacity, geo, weather
 
 router = APIRouter(tags=["insights"])
 
 
-@router.get("/forecast", dependencies=[Depends(ANY_ROLE)])
+@router.get("/forecast", response_model=ForecastOut, dependencies=[Depends(ANY_ROLE)])
 def get_forecast(site: str = "Guelma", start: date | None = None, db: Session = Depends(get_db)):
     """site: one of GET /forecast/sites (wilaya). Pending tons for that wilaya feed the AI overview text."""
     pending = sum(d.declared_t for d in db.scalars(select(HarvestDeclaration).options(selectinload(HarvestDeclaration.supplier))
@@ -27,17 +28,17 @@ def get_forecast(site: str = "Guelma", start: date | None = None, db: Session = 
         raise HTTPException(404, f"Unknown site. Use one of {weather.sites()}")
 
 
-@router.get("/forecast/sites", dependencies=[Depends(ANY_ROLE)])
+@router.get("/forecast/sites", response_model=list[str], dependencies=[Depends(ANY_ROLE)])
 def forecast_sites():
     return weather.sites()
 
 
-@router.get("/ml/model", dependencies=[Depends(ANY_ROLE)], summary="Model card: synthetic validation metrics")
+@router.get("/ml/model", response_model=ModelMetricsOut, dependencies=[Depends(ANY_ROLE)], summary="Model card: synthetic validation metrics")
 def model_card():
     return model_metrics()
 
 
-@router.get("/analytics/performance", dependencies=[Depends(MANAGERS)])
+@router.get("/analytics/performance", response_model=PerformanceOut, dependencies=[Depends(MANAGERS)])
 def performance(from_: date | None = Query(None, alias="from"), to: date | None = None, db: Session = Depends(get_db)):
     start, end = from_ or DEMO_TODAY - timedelta(days=7), to or DEMO_TODAY
     rows = list(db.scalars(select(Delivery).options(selectinload(Delivery.supplier), selectinload(Delivery.inspection))
@@ -71,7 +72,7 @@ def performance(from_: date | None = Query(None, alias="from"), to: date | None 
     }
 
 
-@router.get("/analytics/schedule-comparison", dependencies=[Depends(MANAGERS)], summary="FCFS vs optimized for a run (latest if omitted)")
+@router.get("/analytics/schedule-comparison", response_model=ScheduleComparisonOut, dependencies=[Depends(MANAGERS)], summary="FCFS vs optimized for a run (latest if omitted)")
 def schedule_comparison(run_id: int | None = None, db: Session = Depends(get_db)):
     run = db.get(ScheduleRun, run_id) if run_id else db.scalars(select(ScheduleRun).order_by(ScheduleRun.id.desc())).first()
     if run is None:
@@ -83,7 +84,7 @@ def schedule_comparison(run_id: int | None = None, db: Session = Depends(get_db)
                             "Loss = weight/quality loss growing to 30% at 50 h wait (El Tarf 2020)", "Price 12.5 DA/kg"]}
 
 
-@router.post("/demo/reset", dependencies=[Depends(MANAGERS)], summary="Restore the seeded demo data")
+@router.post("/demo/reset", response_model=DemoResetOut, dependencies=[Depends(MANAGERS)], summary="Restore the seeded demo data")
 def demo_reset():
     from app.seed import seed
     seed(train_model=False)
