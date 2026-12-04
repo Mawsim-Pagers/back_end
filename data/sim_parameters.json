@@ -1,0 +1,45 @@
+{
+  "_note": "Parameters for HarvestFlow's synthetic demo, calibrated to real published figures. Source keys refer to HarvestFlow_Real_Data_Report.md.",
+  "season": {
+    "peak_window": "mid-June to end of August (~70 days)", "source": "TN-2025",
+    "factory_full_capacity_days": [30, 45], "source_full": "RVO",
+    "single_pass_harvest": true, "source_harvest": "RVO"
+  },
+  "factory": {
+    "daily_reception_capacity_t": {"typical": 1900, "mid": 2500, "large": 3300}, "source": "RVO / ALGECO-2025",
+    "gate_throughput_trucks_per_24h": 435, "gate_trucks_per_8h_shift": 145, "source_gate": "RVO",
+    "operating_hours_per_day": 24,
+    "heatwave_capacity_factor": 0.5, "source_heat": "SENT-2026",
+    "holiday_closure_days": 5, "source_holiday": "ANNASR-2020 (Eid)",
+    "suppliers_under_contract": [50, 200], "contracted_ha": [350, 900], "example": "84 farmers / 850 ha", "source_suppliers": "RVO"
+  },
+  "supplier": {
+    "farm_size_ha": {"share_under_5ha": 0.63, "typical": [5, 10], "large": [50, 200]}, "source": "RVO",
+    "declared_yield_t_per_ha": [60, 100], "real_avg_yield_t_per_ha": 40, "source_yield": "RVO citing Benmehaia 2018",
+    "good_practice_yield_t_per_ha": [100, 120], "national_avg_yield_t_per_ha_2024": 72.3, "source_nat": "RVO / OWID-FAO",
+    "contract_default_rate_avg": 0.53, "source_default": "NEWMEDIT-2018",
+    "near_total_default_share": 0.18, "source_ntd": "FOODS-2024",
+    "max_hours_harvest_to_delivery": 48, "source_max": "RVO",
+    "contract_promised_unload_hours": [12, 24], "source_promise": "ANNASR-2020"
+  },
+  "transport": {
+    "truck_payload_t": 20, "type": "open-box bulk, no protection", "source": "RVO",
+    "flow": "field -> pick-ups -> grouping point -> lorry -> factory", "source_flow": "TN-2025"
+  },
+  "quality": {
+    "min_brix": 4.5, "penalty_misshapen": 0.10, "penalty_green": 0.05,
+    "max_penalty_farmer_accepts": 0.30, "avg_waste_share": [0.02, 0.05], "source": "RVO",
+    "loss_model_hint": "weight loss by evaporation while waiting in heat (RVO); 30% of crop lost in El Tarf 2020 with waits >50h (ANNASR-2020)"
+  },
+  "observed_waits_fcfs_baseline_hours": {
+    "guelma_2017": 96, "el_tarf_2020": 50, "el_tarf_2021": 60, "el_tarf_2021_worst": 96,
+    "guelma_2024": 36, "guelma_2026": [48, 72], "rvo_range": [48, 168],
+    "sources": "MASSA-2017, ANNASR-2020/2021, ESTREP-2024, SENT-2026, RVO"
+  },
+  "economics_DA_per_kg": {
+    "factory_price_2022": [12, 13], "farmer_premium": 4, "processor_premium": 1.5,
+    "grower_breakeven_at_60t_ha": 21, "fresh_market_2024": [50, 60], "byproduct": 2,
+    "payment_delay_months": {"normal": [2, 3], "observed_worst": [9, 12]},
+    "sources": "TN-2023, TN-2025, RVO"
+  }
+}
