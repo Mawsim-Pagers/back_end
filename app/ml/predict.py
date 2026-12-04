@@ -1,16 +1,11 @@
-"""Supply prediction used by declarations and the scheduler."""
-import json
-import math
 from dataclasses import dataclass, field
 from datetime import date
-from functools import lru_cache
 
 import joblib
 import pandas as pd
 
-from app.config import ARTIFACT_DIR, MODEL_VERSION
-
-REGION_REAL_YIELD_T_HA = 40
+from app.config import MODEL_VERSION
+from app.ml.train import MODEL_PATH
 
 
 @dataclass
@@ -23,34 +18,13 @@ class SupplyPrediction:
     model_version: str = MODEL_VERSION
 
 
-@lru_cache(maxsize=1)
-def _models():
-    path = ARTIFACT_DIR / "supply_models.joblib"
-    return joblib.load(path) if path.exists() else None
-
-
 def reload_models() -> None:
-    _models.cache_clear()
+    pass  # we load the file on every call, so nothing to clear
 
 
 def metrics() -> dict:
-    p = ARTIFACT_DIR / "metrics.json"
-    return json.loads(p.read_text()) if p.exists() else {"model_version": MODEL_VERSION, "status": "not trained"}
-
-
-def _drivers(declared_yield: float, contract: bool, history_ratio: float | None, drive_min: float) -> list[str]:
-    out = []
-    if declared_yield > 55:
-        out.append(f"Declared {declared_yield:.0f} t/ha vs ~{REGION_REAL_YIELD_T_HA} t/ha typically harvested in the region")
-    if not contract:
-        out.append("No signed contract: higher risk of selling to the fresh market")
-    if history_ratio is not None and not math.isnan(history_ratio):
-        out.append(f"Delivered {history_ratio * 100:.0f}% of declarations in past seasons")
-    else:
-        out.append("No delivery history yet: estimate based on similar farms")
-    if drive_min > 120:
-        out.append(f"Long haul ({drive_min / 60:.1f} h drive) to the factory")
-    return out
+    status = "trained" if MODEL_PATH.exists() else "not trained"
+    return {"model_version": MODEL_VERSION, "status": status}
 
 
 def predict(
@@ -63,26 +37,27 @@ def predict(
     today: date,
     holiday_window: bool = False,
 ) -> SupplyPrediction:
-    land = max(land_size_ha, 0.1)
-    declared_yield = declared_t / land
-    lead = max((earliest_delivery - today).days, 0)
-    hist = float("nan") if history_ratio is None else history_ratio
-    drivers = _drivers(declared_yield, contract_signed, history_ratio, drive_min)
-    m = _models()
-    if m is None:  # rule-based fallback
-        ratio = hist if not math.isnan(hist) else (0.55 if contract_signed else 0.4)
-        ratio *= min(1.0, REGION_REAL_YIELD_T_HA * 1.6 / max(declared_yield, 1))
-        return SupplyPrediction(
-            round(declared_t * ratio, 1), round(declared_t * ratio * 0.6, 1), round(min(declared_t, declared_t * ratio * 1.4), 1),
-            round(min(0.95, ratio), 2), drivers + ["Rule-based fallback (model not trained)"], "rules_v0",
-        )
-    X = pd.DataFrame([{
-        "declared_t_per_ha": declared_yield, "land_size_ha": land, "contract_signed": int(contract_signed),
-        "drive_min": drive_min, "history_ratio": hist, "lead_days": lead, "holiday_window": int(holiday_window),
-    }])[m["features"]]
-    r = float(m["median"].predict(X)[0])
-    lo, hi = sorted((float(m["p10"].predict(X)[0]), float(m["p90"].predict(X)[0])))
-    clip = lambda v: max(0.0, min(1.05, v))  # noqa: E731
-    r, lo, hi = clip(r), clip(min(lo, r)), clip(max(hi, r))
-    rel = float(m["clf"].predict_proba(X)[0, 1])
-    return SupplyPrediction(round(declared_t * r, 1), round(declared_t * lo, 1), round(declared_t * hi, 1), round(rel, 2), drivers)
+    saved = joblib.load(MODEL_PATH)
+
+    past_ratio = 0.8 if history_ratio is None else history_ratio  # 0.8 is our assumption
+    days_ahead = min(max((earliest_delivery - today).days, 1), 14)
+
+    X = pd.DataFrame([{"declared_t": declared_t, "past_ratio": past_ratio, "days_ahead": days_ahead}])
+    ratio = float(saved["model"].predict(X)[0])
+
+    def tonnes(r):
+        return round(float(declared_t * max(0.0, min(r, 1.05))), 1)
+
+    drivers = [f"Declared {days_ahead} day(s) ahead"]
+    if history_ratio is None:
+        drivers.append("No delivery history: assumed 80%")
+    else:
+        drivers.append(f"Delivered {history_ratio:.0%} of past declarations")
+
+    return SupplyPrediction(
+        predicted_t=tonnes(ratio),
+        p10_t=tonnes(ratio + saved["low"]),
+        p90_t=tonnes(ratio + saved["high"]),
+        reliability=round(max(0.0, min(ratio, 0.95)), 2),  # temporary stand-in
+        drivers=drivers,
+    )
