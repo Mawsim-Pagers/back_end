@@ -9,6 +9,7 @@ from app.config import DEMO_TODAY, PLAN_END, PLAN_START
 from app.core.security import ANY_ROLE, MANAGERS
 from app.db import get_db
 from app.ml.predict import metrics as model_metrics
+from app.ml.predict import predict_wait_time
 from app.models import DeclarationStatus, Delivery, DeliveryStatus, HarvestDeclaration, ScheduleRun, Supplier
 from app.schemas_plan import DemoResetOut, ForecastOut, ModelMetricsOut, PerformanceOut, ScheduleComparisonOut
 from app.services import capacity, geo, weather
@@ -36,6 +37,87 @@ def forecast_sites():
 @router.get("/ml/model", response_model=ModelMetricsOut, dependencies=[Depends(ANY_ROLE)], summary="Model card: synthetic validation metrics")
 def model_card():
     return model_metrics()
+
+
+_TONNES_PER_TRUCK = 26.0
+
+
+@router.get("/ml/gate-wait", dependencies=[Depends(ANY_ROLE)], summary="AI gate-queue model: predicted truck wait per day")
+def gate_wait(from_: date | None = Query(None, alias="from"), to: date | None = None, db: Session = Depends(get_db)):
+    """Runs the Gate Queue & Wait-Time model (predict_wait_time) for each day in [from, to].
+    Load = planned deliveries + pending declarations whose earliest delivery date is that day.
+    Past days also carry the average wait measured by reception (inspection.wait_min)."""
+    start, end = from_ or DEMO_TODAY - timedelta(days=3), to or DEMO_TODAY + timedelta(days=7)
+    if end < start:
+        raise HTTPException(422, "'to' must be on or after 'from'")
+    if (end - start).days > 60:
+        raise HTTPException(422, "Range limited to 60 days")
+
+    # Look one day back so the first day can inherit carryover from the day before.
+    load_start = start - timedelta(days=1)
+    deliveries = list(db.scalars(select(Delivery).options(selectinload(Delivery.inspection))
+                                 .where(Delivery.planned_at >= datetime.combine(load_start, time(0)),
+                                        Delivery.planned_at < datetime.combine(end + timedelta(days=1), time(0)))))
+    pending = list(db.scalars(select(HarvestDeclaration)
+                              .where(HarvestDeclaration.status == DeclarationStatus.PENDING,
+                                     HarvestDeclaration.earliest_delivery_date >= load_start,
+                                     HarvestDeclaration.earliest_delivery_date <= end)))
+
+    by_day: dict[date, list[Delivery]] = {}
+    for d in deliveries:
+        by_day.setdefault(d.planned_at.date(), []).append(d)
+    pending_by_day: dict[date, float] = {}
+    for p in pending:
+        pending_by_day[p.earliest_delivery_date] = pending_by_day.get(p.earliest_delivery_date, 0.0) + p.declared_t
+
+    out, carryover = [], 0.0
+    day = load_start
+    while day <= end:
+        cap = capacity.get_day(db, day)
+        rows = by_day.get(day, [])
+        scheduled_t = sum(r.expected_t for r in rows if not r.is_unscheduled)
+        pending_t = pending_by_day.get(day, 0.0)
+        unscheduled = sum(r.trucks for r in rows if r.is_unscheduled)
+        trucks = sum(r.trucks for r in rows) + round(pending_t / _TONNES_PER_TRUCK)
+        load_t = scheduled_t + pending_t
+        morning_t = sum(r.expected_t for r in rows if r.planned_at.hour < 10)
+        peak_share = morning_t / scheduled_t if scheduled_t else 0.55
+
+        waits = [r.inspection.wait_min for r in rows if r.inspection and r.inspection.wait_min is not None]
+
+        if day >= start:
+            if load_t <= 0 and unscheduled == 0 and carryover <= 0:
+                pred = None
+            else:
+                pred = predict_wait_time(
+                    scheduled_tonnes=load_t,
+                    reception_capacity_t=cap.reception_t,
+                    processing_capacity_t=cap.processing_t,
+                    truck_count=max(trucks, 1),
+                    carryover_tonnes=carryover,
+                    peak_hour_share=peak_share,
+                    unscheduled_trucks=unscheduled,
+                )
+            drivers = list(pred.drivers) if pred else ["No deliveries planned"]
+            if pending_t > 0:
+                drivers.append(f"{pending_t:.0f} t of pending declarations could arrive this day")
+            out.append({
+                "date": day.isoformat(),
+                "expected_wait_hours": pred.expected_wait_hours if pred else 0.0,
+                "congestion_level": pred.congestion_level if pred else "NONE",
+                "drivers": drivers,
+                "scheduled_tonnes": round(scheduled_t, 1),
+                "pending_tonnes": round(pending_t, 1),
+                "truck_count": trucks,
+                "reception_capacity_t": cap.reception_t,
+                "processing_capacity_t": cap.processing_t,
+                "actual_wait_hours": round(sum(waits) / len(waits) / 60, 1) if waits and day <= DEMO_TODAY else None,
+                "measured_trucks": len(waits) if day <= DEMO_TODAY else 0,
+            })
+        # Tonnes the processing line could not absorb roll over into the next day's yard.
+        carryover = max(0.0, carryover + load_t - cap.processing_t)
+        day += timedelta(days=1)
+    return out
 
 
 @router.get("/analytics/performance", response_model=PerformanceOut, dependencies=[Depends(MANAGERS)])

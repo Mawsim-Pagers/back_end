@@ -1,8 +1,9 @@
-.venv
-.git
-__pycache__
+.venv/
+__pycache__/
 *.db
 *.db-shm
 *.db-wal
-.pytest_cache
-app/ml/artifacts
+.pytest_cache/
+app/ml/artifacts/
+.env
+tests/

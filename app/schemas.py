@@ -36,6 +36,8 @@ class SupplierIn(BaseModel):
     land_size_ha: float = Field(gt=0, examples=[18])
     contract_signed: bool = False
     expected_season_t: float = Field(0, ge=0, examples=[420])
+    history_ratio: float | None = Field(None, ge=0, le=1.5, description="Past delivered / declared; null = no history")
+    history_seasons: int = Field(0, ge=0)
 
 
 class SupplierPatch(BaseModel):
@@ -46,6 +48,8 @@ class SupplierPatch(BaseModel):
     land_size_ha: float | None = Field(None, gt=0)
     contract_signed: bool | None = None
     expected_season_t: float | None = Field(None, ge=0)
+    history_ratio: float | None = Field(None, ge=0, le=1.5)
+    history_seasons: int | None = Field(None, ge=0)
 
 
 class SupplierOut(ORM):

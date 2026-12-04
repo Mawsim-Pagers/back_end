@@ -4,7 +4,8 @@ import tempfile
 import pytest
 
 _tmp = tempfile.mkdtemp()
-os.environ["HF_DB_URL"] = f"sqlite:///{_tmp}/test.db"
+# Tests wipe the database: never reuse HF_DB_URL. Set HF_TEST_DB_URL to run them on a throwaway Postgres.
+os.environ["HF_DB_URL"] = os.getenv("HF_TEST_DB_URL", f"sqlite:///{_tmp}/test.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
