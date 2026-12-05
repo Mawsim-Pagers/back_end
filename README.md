@@ -12,7 +12,6 @@ uv sync
 - On the first start, the app creates the database and loads demo data.
 
 ## Demo accounts
-UserName : 'amina'
 The password for all three is `harvest123`.
 
 | User | Role |
