@@ -12,6 +12,7 @@ uv sync
 - On the first start, the app creates the database and loads demo data.
 
 ## Demo accounts
+UserName : 'amina'
 The password for all three is `harvest123`.
 
 | User | Role |
@@ -40,3 +41,4 @@ The full list and every response shape are in `/docs`. You can generate Dart mod
 - The demo data is synthetic, and the demo date is fixed at 3 Dec 2026.
 
 ## [Link Drive Demo] (https://drive.google.com/drive/folders/1yn0JvLjzaZmxA2Ergn8gskRJAbaDETV7?usp=drive_link)  
+## [link web site project] : https://mawsem-eight.vercel.app
